@@ -31,17 +31,10 @@ size_flags_vertical = 3
 text = "Model"
 vertical_alignment = 1
 
-[node name="AtlasMode" type="Label" parent="Main/Properties/Labels"]
+[node name="Atlas" type="Label" parent="Main/Properties/Labels"]
 layout_mode = 2
 size_flags_vertical = 3
 text = "Atlas"
-vertical_alignment = 1
-
-[node name="Atlas" type="Label" parent="Main/Properties/Labels"]
-visible = false
-layout_mode = 2
-size_flags_vertical = 3
-text = "Atlas texture"
 vertical_alignment = 1
 
 [node name="Properties" type="VBoxContainer" parent="Main/Properties"]
@@ -52,12 +45,7 @@ size_flags_horizontal = 3
 layout_mode = 2
 base_type = "JSON"
 
-[node name="AtlasMode" type="CheckBox" parent="Main/Properties/Properties"]
-layout_mode = 2
-text = "Enable"
-
 [node name="Atlas" type="EditorResourcePicker" parent="Main/Properties/Properties"]
-visible = false
 layout_mode = 2
 base_type = "JSON"
 
@@ -65,5 +53,4 @@ base_type = "JSON"
 layout_mode = 2
 text = "Import"
 
-[connection signal="toggled" from="Main/Properties/Properties/AtlasMode" to="." method="_atlas_mode_toggled"]
 [connection signal="pressed" from="Main/ImportButton" to="." method="_import_pressed"]
