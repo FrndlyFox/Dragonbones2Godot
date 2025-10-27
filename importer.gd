@@ -89,7 +89,6 @@ func import_armature(arm, atlas, model_path):
 			atlas_regions[slot.name] = Rect2(slot.x, slot.y, slot.width, slot.height)
 	var bones = {}
 	var bones_list = []
-	var ik = {}
 	var slots = {}
 	var skins = []
 
@@ -105,27 +104,22 @@ func import_armature(arm, atlas, model_path):
 	poly.owner = root
 
 # -- import ik ------
+	var ik = {}
 	if arm.has("ik"):
-		pass
 		for i in arm.ik:
-			ik[i.target] = {chain = i.chain}
-	#  TODO: ik
+			ik[i.target] = i
 
 # -- import bones ------
-	bones[arm.bone[0].name] = {src=arm.bone[0],bone=skel}
+	bones[arm.bone[0].name] = {src=arm.bone[0],node=skel}
 	bones_list.append(bones[arm.bone[0].name])
 	for i in range(1, len(arm.bone)):
 		var arm_bone = arm.bone[i]
-		var bone = Bone2D.new()
-		bone.name = arm_bone.name
+		var bone = {src = arm_bone}
 		if arm_bone.has("transform"):
-			bone.position = Vector2(arm_bone.transform.x if arm_bone.transform.has("x") else 0, arm_bone.transform.y if arm_bone.transform.has("y") else 0)
-			bone.rotation_degrees = arm_bone.transform.skX if arm_bone.transform.has("skX") else 0
-		bone.auto_calculate_length_and_angle = false
-		bone.set_length(arm_bone.length)
-		bone.set_bone_angle(0)
-		bone.set_rest(bone.transform)
-		bones[arm_bone.name] = {src = arm_bone, bone = bone}
+			bone.pos = Vector2(arm_bone.transform.x if arm_bone.transform.has("x") else 0, arm_bone.transform.y if arm_bone.transform.has("y") else 0)
+			bone.rot = arm_bone.transform.skX if arm_bone.transform.has("skX") else 0
+		bone.len = arm_bone.length
+		bones[arm_bone.name] = bone
 		bones_list.append(bones[arm_bone.name])
 
 # -- import slots ------
@@ -264,11 +258,27 @@ func import_armature(arm, atlas, model_path):
 
 # -- create nodes ------
 	# bones bones bones
-	for bone in bones:
-		if bone == arm.bone[0].name:
+	for bone_name in bones:
+		if bone_name == arm.bone[0].name:
 			continue
-		bones[bones[bone].src.parent].bone.add_child(bones[bone].bone)
-		bones[bone].bone.owner = root
+		var bone = bones[bone_name]
+		var node
+		if bone_name in ik:
+			node = Marker2D.new()
+			node.gizmo_extents = 50
+			ik[bone_name].node = node
+		else:
+			node = Bone2D.new()
+			node.auto_calculate_length_and_angle = false
+			node.position = bone.pos
+			node.rotation_degrees = bone.rot
+			node.set_length(bone.len)
+			node.set_bone_angle(0)
+			node.set_rest(node.transform)
+		node.name = bone.src.name
+		bone.node = node
+		bones[bones[bone_name].src.parent].node.add_child(node)
+		node.owner = root
 
 	# slots
 	for slot_name in skins[0].slots:
@@ -285,7 +295,7 @@ func import_armature(arm, atlas, model_path):
 			elif disp.type == "image" and !slot.has("sprite"):
 				var img = Sprite2D.new()
 				slot.sprite = img
-				bones[slot.parent].bone.add_child(img)
+				bones[slot.parent].node.add_child(img)
 				img.owner = root
 				img.name = slot_name
 				img.z_index = slot.z
@@ -320,9 +330,26 @@ func import_armature(arm, atlas, model_path):
 				mesh.internal_vertex_count = disp.intver
 				for bone in disp.ws:
 					# print(root.get_path_to(bones[bone].bone,true))
-					mesh.add_bone(skel.get_path_to(bones[bone].bone,true), disp.ws[bone])
+					mesh.add_bone(skel.get_path_to(bones[bone].node,true), disp.ws[bone])
 
 # -- misc ------
+
+# -- setup IK ------
+	if len(ik)>0:
+		var modstack = SkeletonModificationStack2D.new()
+		modstack.enabled = true
+		skel.set_modification_stack(modstack)
+		for i in ik:
+			var mod = SkeletonModification2DFABRIK.new()
+			mod.target_nodepath = skel.get_path_to(bones[i].node)
+			mod.fabrik_data_chain_length = ik[i].chain + 1
+			var bone = bones[ik[i].bone].node
+			for c in range(ik[i].chain + 1):
+				mod.set_fabrik_joint_bone2d_node(ik[i].chain - c, skel.get_path_to(bone))
+				# mod.set_fabrik_joint_bone_index(ik[i].chain - c, bone.get_index_in_skeleton())
+				bone = bone.get_parent()
+			modstack.add_modification(mod)
+		
 
 # -- animations ------
 	if arm.has("animation"):
@@ -346,11 +373,11 @@ func import_armature(arm, atlas, model_path):
 
 # -- animations -- bones ------
 			for arm_bone in (arm_anim.bone if arm_anim.has("bone") else []):
-				var path = String(root.get_path_to(bones[arm_bone.name].bone))
+				var path = String(root.get_path_to(bones[arm_bone.name].node))
 				# print("\t" + model_bone.name + ":\t" + path)
 
 				if arm_bone.has("translateFrame"):
-					var def_pos = bones[arm_bone.name].bone.position
+					var def_pos = bones[arm_bone.name].node.position
 					var track = anim.add_track(0)
 					anim.track_set_path(track, path+":position")
 					if reset.find_track(path+":position", 0) < 0:
@@ -368,7 +395,7 @@ func import_armature(arm, atlas, model_path):
 						time += frame.duration if frame.has("duration") else 1
 
 				if arm_bone.has("rotateFrame"):
-					var def_rot = bones[arm_bone.name].bone.rotation
+					var def_rot = bones[arm_bone.name].node.rotation
 					var track = anim.add_track(0)
 					anim.track_set_path(track, path+":rotation")
 					if reset.find_track(path+":rotation", 0) < 0:
@@ -384,7 +411,7 @@ func import_armature(arm, atlas, model_path):
 						time += frame.duration if frame.has("duration") else 1
 
 				if arm_bone.has("scaleFrame"):
-					var def_scl = bones[arm_bone.name].bone.scale
+					var def_scl = bones[arm_bone.name].node.scale
 					var track = anim.add_track(0)
 					anim.track_set_path(track, path+":scale")
 					if reset.find_track(path+":scale", 0) < 0:
